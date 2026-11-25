@@ -74,21 +74,86 @@ class Village:
                      if rect.inflate(48, 48).colliderect(player.rect)), None)
 
 
-class TowerEntrance:
-    def __init__(self, ui):
-        self.width, self.height = 576, 384
+class TowerRoom:
+    """A plain tower room connected to another room by a wall door."""
+
+    WALL_THICKNESS = 20
+
+    def __init__(self, ui, room_number=2, door_sides=("left",)):
+        self.width = max(1280, ui.screen_rect.width)
+        self.height = max(800, ui.screen_rect.height)
         self.background = pygame.Surface((self.width,self.height))
         self.background.fill("#363346")
         for row in range(0,self.height,32):
             for col in range(-32 if row % 64 else 0,self.width,64):
                 pygame.draw.rect(self.background,"#50495f",(col+1,row+1,62,30))
-        self.walls = []
-        self.exit = pygame.Rect(self.width//2-35,self.height-95,70,76)
-        Village.draw_gate(self.background,self.exit)
-        label(self.background,ui.hint_font,"마을로",(self.exit.centerx,self.exit.top-18),CREAM)
+        self.room_number = room_number
+        self.walls = [
+            pygame.Rect(0, 0, self.width, self.WALL_THICKNESS),
+            pygame.Rect(0, self.height - self.WALL_THICKNESS,
+                        self.width, self.WALL_THICKNESS),
+            pygame.Rect(0, 0, self.WALL_THICKNESS, self.height),
+            pygame.Rect(self.width - self.WALL_THICKNESS, 0,
+                        self.WALL_THICKNESS, self.height),
+        ]
+        self.doors = {side: self._door_rect(side) for side in door_sides}
+        for side, door in self.doors.items():
+            self._draw_door(ui, side, door)
+
+    def _door_rect(self, side):
+        if side in ("left", "right"):
+            x = 0 if side == "left" else self.width - 32
+            return pygame.Rect(x, self.height // 2 - 44, 32, 88)
+        if side in ("top", "bottom"):
+            y = 0 if side == "top" else self.height - 32
+            return pygame.Rect(self.width // 2 - 44, y, 88, 32)
+        raise ValueError(f"지원하지 않는 문 방향: {side}")
+
+    def _draw_door(self, ui, side, door):
+        frame = door.inflate(10, 10)
+        pygame.draw.rect(self.background, "#25212f", frame, border_radius=6)
+        pygame.draw.rect(self.background, "#8a6548", door, border_radius=5)
+        pygame.draw.rect(self.background, "#c29a68", door, 3, border_radius=5)
+        if side in ("left", "right"):
+            knob_x = door.right - 9 if side == "left" else door.left + 9
+            knob = (knob_x, door.centery)
+            label_pos = (70 if side == "left" else self.width - 70, door.top - 15)
+        else:
+            knob_y = door.bottom - 9 if side == "top" else door.top + 9
+            knob = (door.centerx, knob_y)
+            label_pos = (door.centerx, 70 if side == "top" else self.height - 70)
+        pygame.draw.circle(self.background, "#e5c878", knob, 3)
+        label(self.background, ui.hint_font, "문", label_pos, CREAM)
+
+    def nearby_door(self, player_rect):
+        return next((side for side, door in self.doors.items()
+                     if door.inflate(64, 48).colliderect(player_rect)), None)
+
+    def is_near_door(self, player_rect):
+        return self.nearby_door(player_rect) is not None
+
+    def position_inside_door(self, side):
+        # Leave enough room for the 64px-wide player to clear the wall.
+        distance = self.WALL_THICKNESS + 40
+        door = self.doors[side]
+        if side == "left":
+            return distance, door.centery
+        if side == "right":
+            return self.width - distance, door.centery
+        if side == "top":
+            return door.centerx, distance
+        return door.centerx, self.height - distance
 
     def draw(self, screen, offset):
         screen.blit(self.background, offset)
+
+
+class TowerEntrance(TowerRoom):
+    def __init__(self, ui):
+        super().__init__(ui, room_number=1, door_sides=("left", "right", "top"))
+        self.exit = pygame.Rect(self.width//2-35,self.height-95,70,76)
+        Village.draw_gate(self.background,self.exit)
+        label(self.background,ui.hint_font,"마을로",(self.exit.centerx,self.exit.top-18),CREAM)
 
 
 ITEMS = (

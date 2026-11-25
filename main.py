@@ -5,7 +5,7 @@ from tutorial_weapons import WeaponAttack, training_stands
 from town_map import TownMap
 from ui import GameUI
 from portal import Portal, place_player
-from village import Hospital, Shop, TowerEntrance, Village
+from village import Hospital, Shop, TowerEntrance, TowerRoom, Village
 
 
 def main():
@@ -112,12 +112,37 @@ def main():
                             attack = None
                         continue
 
-                    if scene == "tower" and event.key == pygame.K_f and town_map.exit.colliderect(player.rect):
-                        town_map = village_map
-                        player.rect.midtop = village.places["tower"].midbottom
-                        scene = "village"
-                        attack = None
-                        continue
+                    if scene == "tower" and event.key == pygame.K_f:
+                        if (hasattr(town_map, "exit")
+                                and town_map.exit.colliderect(player.rect)):
+                            town_map = village_map
+                            player.rect.midtop = village.places["tower"].midbottom
+                            scene = "village"
+                            attack = None
+                            continue
+
+                        if town_map.is_near_door(player.rect):
+                            door_side = town_map.nearby_door(player.rect)
+                            if town_map.room_number == 1:
+                                room_number, return_side = {
+                                    "right": (2, "left"),
+                                    "left": (3, "right"),
+                                    "top": (4, "bottom"),
+                                }[door_side]
+                                town_map = TowerRoom(
+                                    ui,
+                                    room_number=room_number,
+                                    door_sides=(return_side,),
+                                )
+                                player.rect.center = town_map.position_inside_door(return_side)
+                            else:
+                                entrance_side = {2: "right", 3: "left", 4: "top"}[
+                                    town_map.room_number
+                                ]
+                                town_map = TowerEntrance(ui)
+                                player.rect.center = town_map.position_inside_door(entrance_side)
+                            attack = None
+                            continue
                     if confirming_job:
                         if event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
                             facing = player.facing.copy()
@@ -234,7 +259,7 @@ def main():
                     (screen.get_width() - town_map.width) // 2,
                     (screen.get_height() - town_map.height) // 2,
                 )
-                if scene == "village":
+                if scene in ("village", "tower"):
                     offset = tuple(
                         max(view - extent, min(0, view // 2 - pos)) if extent > view else centered
                         for view, extent, pos, centered in zip(screen.get_size(), (town_map.width, town_map.height),
@@ -257,7 +282,9 @@ def main():
                         attack.draw(screen, offset, player, held.held_icon(attack.hand_side))
 
                 # 현재 맵 이름 표시
-                map_title = {"tutorial": "훈련장", "village": "마을", "tower": "타워 입구"}[scene]
+                map_title = {"tutorial": "훈련장", "village": "마을"}.get(scene)
+                if scene == "tower":
+                    map_title = f"타워 1층 - 방 {town_map.room_number}"
 
                 ui.draw_text(
                     screen,
@@ -275,8 +302,11 @@ def main():
                     ui.draw_job_prompt(screen, held.job)
                 elif scene in ("village", "tower"):
                     hint = None
-                    if scene == "tower" and town_map.exit.colliderect(player.rect):
+                    if (scene == "tower" and hasattr(town_map, "exit")
+                            and town_map.exit.colliderect(player.rect)):
                         hint = "F: 마을로 돌아가기"
+                    elif scene == "tower" and town_map.is_near_door(player.rect):
+                        hint = "F: 다른 방으로 이동"
                     elif scene == "village":
                         hint = {"hospital": "F: 병원 들어가기", "shop": "F: 상점 열기", "tower": "F: 타워 입장"}.get(village.nearby(player))
                     if hint:
