@@ -7,10 +7,19 @@ import pygame
 INK = "#302c35"
 CREAM = "#fff1cf"
 SHOP_ART = Path(__file__).resolve().parent / "assets" / "shop"
+HOSPITAL_ART = Path(__file__).resolve().parent / "assets" / "hospital"
 
 
 def load_shop_art(name, size):
     path = SHOP_ART / f"{name}.png"
+    if path.is_file():
+        source = pygame.image.load(str(path)).convert_alpha()
+        return pygame.transform.scale(source, source.get_rect().fit(pygame.Rect((0, 0), size)).size)
+    return None
+
+
+def load_hospital_art(name, size):
+    path = HOSPITAL_ART / f"{name}.png"
     if path.is_file():
         source = pygame.image.load(str(path)).convert_alpha()
         return pygame.transform.scale(source, source.get_rect().fit(pygame.Rect((0, 0), size)).size)
@@ -32,6 +41,12 @@ class Village:
             r = self.places[key]
             game_map.walls.append(r)
             canvas = game_map.background
+            if key == "hospital":
+                exterior = load_hospital_art("exterior", r.size)
+                if exterior is not None:
+                    canvas.blit(exterior, exterior.get_rect(midbottom=r.midbottom))
+                    label(canvas, ui.hint_font, name, (r.centerx,r.top-14), CREAM)
+                    continue
             if key == "shop":
                 exterior = load_shop_art("exterior", r.size)
                 if exterior is not None:
@@ -264,3 +279,69 @@ class Shop:
         if self.notice:
             text(self.notice,401,266,18,centered=False)
         text(help_line,666,485,16,CREAM)
+
+
+class Hospital:
+    """목조 의원의 간단한 치료 화면."""
+    def __init__(self, ui, player):
+        self.ui = ui
+        self.player = player
+        self.image = None
+        self.font = pygame.font.Font(str(ui.font_path), 24)
+        self.small = pygame.font.Font(str(ui.font_path), 18)
+        self.interior = load_hospital_art("interior", (960, 540))
+        self.healer = load_hospital_art("healer", (176, 196))
+        self.selected = 0
+        self.message = ""
+
+    def handle_key(self, key):
+        if key == pygame.K_ESCAPE:
+            return True
+        if key in (pygame.K_LEFT, pygame.K_RIGHT, pygame.K_UP, pygame.K_DOWN):
+            self.selected = 1 - self.selected
+            self.message = ""
+            return False
+        if key in (pygame.K_f, pygame.K_RETURN, pygame.K_KP_ENTER):
+            if self.player.health >= self.player.max_health:
+                self.message = "이미 건강합니다"
+            elif self.player.gold < (50, 100)[self.selected]:
+                self.message = f"골드가 {(50, 100)[self.selected] - self.player.gold}G 부족합니다"
+            else:
+                cost = (50, 100)[self.selected]
+                amount = self.player.max_health * (0.5 if self.selected == 0 else 1)
+                self.player.gold -= cost
+                self.player.health = min(self.player.max_health, self.player.health + amount)
+                self.message = f"치료 완료 · 체력 {self.player.health:g} / {self.player.max_health:g} · {cost}G"
+        return False
+
+    def draw(self, screen):
+        art = pygame.Surface((960, 540))
+        if self.interior:
+            art.blit(self.interior, (0, 0))
+        else:
+            art.fill("#73533b")
+            for y in range(0, 540, 32):
+                pygame.draw.rect(art, "#8f6947", (0, y, 960, 28))
+                pygame.draw.line(art, "#523c2b", (0, y+29), (960, y+29), 3)
+        if self.healer:
+            art.blit(self.healer, (62, 272))
+        panel = pygame.Rect(270, 55, 640, 355)
+        pygame.draw.rect(art, "#382a21", panel.inflate(10, 10))
+        pygame.draw.rect(art, "#d6b77a", panel)
+        pygame.draw.rect(art, "#765137", panel, 8)
+        def write(s, xy, color="#35291f", font=None):
+            art.blit((font or self.font).render(s, True, color), xy)
+        write("마을 의원", (310, 82), "#fff0ca")
+        write(f"보유 골드  {self.player.gold}G", (685, 88), "#493322", self.small)
+        write("약초와 붕대로 상처를 돌봅니다.", (310, 145), font=self.small)
+        write(f"체력   {self.player.health:g} / {self.player.max_health:g}", (310, 192))
+        options = (("절반 회복", "50G"), ("완전 회복", "100G"))
+        for i, (name, price) in enumerate(options):
+            box = pygame.Rect(305 + i*276, 250, 250, 76)
+            pygame.draw.rect(art, "#88603d" if i == self.selected else "#b49360", box)
+            pygame.draw.rect(art, "#f1d99f" if i == self.selected else "#765137", box, 4)
+            write(name, (box.x+16, box.y+9), "#fff0ca" if i == self.selected else "#35291f", self.small)
+            write(price, (box.x+16, box.y+39), "#fff0ca" if i == self.selected else "#35291f")
+        write(self.message, (310, 350), "#7d392e", self.small)
+        write("←→ 선택   F / Enter: 치료   Esc: 나가기", (310, 465), "#fff0ca", self.small)
+        screen.blit(pygame.transform.scale(art, screen.get_size()), (0, 0))

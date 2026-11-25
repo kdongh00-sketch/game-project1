@@ -5,7 +5,7 @@ from tutorial_weapons import WeaponAttack, training_stands
 from town_map import TownMap
 from ui import GameUI
 from portal import Portal, place_player
-from village import Shop, TowerEntrance, Village
+from village import Hospital, Shop, TowerEntrance, Village
 
 
 def main():
@@ -36,6 +36,7 @@ def main():
         village_map = None
         village = None
         shop = None
+        hospital = None
         running = True
 
         while running:
@@ -87,10 +88,19 @@ def main():
                         if shop.handle_key(event.key):
                             scene = "village"
                         continue
+                    if scene == "hospital":
+                        if hospital.handle_key(event.key):
+                            scene = "village"
+                        continue
 
                     if scene == "village" and event.key == pygame.K_f:
                         place = village.nearby(player)
-                        if place == "shop":
+                        if place == "hospital":
+                            if hospital is None:
+                                hospital = Hospital(ui, player)
+                            scene = "hospital"
+                            attack = None
+                        elif place == "shop":
                             if shop is None:
                                 shop = Shop(ui, player)
                             scene = "shop"
@@ -214,6 +224,8 @@ def main():
                 ui.draw_start(screen)
             elif scene == "shop":
                 shop.draw(screen)
+            elif scene == "hospital":
+                hospital.draw(screen)
 
             else:
                 screen.fill((30, 30, 30))
@@ -266,7 +278,7 @@ def main():
                     if scene == "tower" and town_map.exit.colliderect(player.rect):
                         hint = "F: 마을로 돌아가기"
                     elif scene == "village":
-                        hint = {"shop": "F: 상점 열기", "tower": "F: 타워 입장"}.get(village.nearby(player))
+                        hint = {"hospital": "F: 병원 들어가기", "shop": "F: 상점 열기", "tower": "F: 타워 입장"}.get(village.nearby(player))
                     if hint:
                         ui.draw_text(screen, hint, ui.hint_font, (255,255,255),
                                      (screen.get_width() // 2, screen.get_height() - 40))
