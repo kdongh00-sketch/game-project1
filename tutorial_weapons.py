@@ -14,12 +14,13 @@ class Mage(Player):
 
 class Archer(Player):
     job = "궁수"
-    base_stats = (30, 40, 20, 30)
+    base_stats = (30, 40, 20, 20)
     max_shield = 4
 
 
 ART_DIR = Path(__file__).resolve().parent / "assets" / "weapons"
-SWORD_GRIP = (9, 6)  # 가로로 누운 56×12 검의 손잡이
+SWORD_GRIP = (9, 6)
+SWORD_REACH = 125
 
 
 def weapon_pose(icon, grip, hand, side, rotation, *, smooth=False):
@@ -55,7 +56,7 @@ class WeaponStand:
         self.weapon = weapon
         self.job = job
         self.player_class = player_class
-        icon_size = {"검": (56, 12), "지팡이": (44, 48), "활": (36, 39)}[weapon]
+        icon_size = {"검": (SWORD_GRIP[0] + SWORD_REACH + 1, 12), "지팡이": (44, 48), "활": (36, 39)}[weapon]
         self.icon = pygame.Surface(icon_size, pygame.SRCALPHA)
         filename = {"검": "sword.png", "지팡이": "staff.png", "활": "bow.png"}[weapon]
         self.projectile_icon = None
@@ -63,11 +64,18 @@ class WeaponStand:
             self.projectile_icon = load_pixel_art("arrow.png", (32, 16))
         elif weapon == "지팡이":
             self.projectile_icon = load_pixel_art("magic_orb.png", (20, 20))
-        sprite = load_pixel_art(filename, self.icon.get_size())
+        sprite = load_pixel_art(filename, (56, 12) if weapon == "검" else self.icon.get_size())
+        if weapon == "검" and sprite is not None:
+            source = pygame.transform.scale(sprite, (56, 12))
+            sprite = pygame.Surface(icon_size, pygame.SRCALPHA)
+            sprite.blit(source, (0, 0), (0, 0, 20, 12))
+            sprite.blit(pygame.transform.scale(source.subsurface((20, 0, 36, 12)),
+                                               (icon_size[0] - 20, 12)), (20, 0))
         if sprite is not None:
             self.icon.blit(sprite, sprite.get_rect(center=self.icon.get_rect().center))
         elif weapon == "검":
-            pygame.draw.polygon(self.icon, "#b4e2ed", [(18, 2), (50, 2), (55, 6), (50, 9), (18, 9)])
+            tip = icon_size[0] - 1
+            pygame.draw.polygon(self.icon, "#b4e2ed", [(18, 2), (tip-5, 2), (tip, 6), (tip-5, 9), (18, 9)])
             pygame.draw.line(self.icon, "#efbe59", (17, 0), (17, 11), 3)
             pygame.draw.line(self.icon, "#804b30", (2, 6), (17, 6), 3)
         elif weapon == "지팡이":
@@ -80,7 +88,7 @@ class WeaponStand:
         if weapon == "검":
             # 칼날 부분의 불투명 픽셀만 판정에 사용한다.
             self.blade = pygame.Surface(self.icon.get_size(), pygame.SRCALPHA)
-            blade_area = pygame.Rect(20, 0, 36, 12)
+            blade_area = pygame.Rect(20, 0, icon_size[0] - 20, 12)
             self.blade.blit(self.icon, blade_area.topleft, blade_area)
             self.left_blade = pygame.transform.flip(self.blade, True, False)
             self.grip, self.held_angle = SWORD_GRIP, 12
@@ -139,15 +147,24 @@ class WeaponAttack:
         if self.sprite is not None and self.weapon == "활":
             self.sprite = pygame.transform.rotate(self.sprite, -self.direction.as_polar()[1])
         self.age = 0
+        self.hit_targets = set()
+        self.previous_position = self.position.copy()
+        self.distance_travelled = 0
 
     def advance(self, dt, bounds, walls):
         self.age += dt
         if self.weapon == "검":
             return self.age < 0.25
         speed = 540 if self.weapon == "활" else 310
+        max_range = 420 if self.weapon == "활" else 550
+        if self.distance_travelled >= max_range:
+            return False
         previous = self.position.copy()
-        self.position += self.direction * speed * dt
-        return (self.age < 1.1 and bounds.collidepoint(self.position)
+        self.previous_position = previous
+        distance = min(speed * dt, max_range - self.distance_travelled)
+        self.position += self.direction * distance
+        self.distance_travelled += distance
+        return (bounds.collidepoint(self.position)
                 and not any(wall.clipline(previous, self.position) for wall in walls))
 
     def sword_frame(self, player, icon):

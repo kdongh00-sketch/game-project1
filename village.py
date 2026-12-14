@@ -74,12 +74,96 @@ class Village:
                      if rect.inflate(48, 48).colliderect(player.rect)), None)
 
 
+FLOOR_LAYOUT_1 = {
+    # The village portal room is the circled room in the first-floor sketch.
+    1: {"left": 3, "right": 2, "top": 4},
+    2: {"left": 1, "bottom": 5},
+    3: {"right": 1},
+    4: {"bottom": 1},
+    5: {"top": 2, "right": 6},
+    6: {"left": 5, "right": 7},
+    7: {"left": 6, "right": 8, "bottom": 9},
+    8: {"left": 7},
+    9: {"top": 7},
+}
+
+FLOOR_LAYOUT_2 = {
+    # Room 1 is the circled arrival room on the right of the second-floor sketch.
+    1: {"left": 2, "top": 8},
+    2: {"left": 3, "right": 1},
+    3: {"left": 5, "right": 2, "top": 4, "bottom": 6},
+    4: {"bottom": 3},
+    5: {"right": 3},
+    6: {"top": 3, "bottom": 7},
+    7: {"top": 6},
+    8: {"bottom": 1},
+}
+
+FLOOR_LAYOUT_3 = {
+    # Room 1 is the circled arrival room at the bottom of the third-floor sketch.
+    1: {"top": 2},
+    2: {"right": 3, "bottom": 1},
+    3: {"left": 2, "top": 4},
+    4: {"right": 6, "top": 5, "bottom": 3},
+    5: {"bottom": 4},
+    6: {"left": 4},
+}
+
+FLOOR_LAYOUT_10 = {
+    1: {"top": 2},
+    2: {"bottom": 1},
+}
+
+TOWER_LAYOUTS = {
+    1: FLOOR_LAYOUT_1,
+    2: FLOOR_LAYOUT_2,
+    3: FLOOR_LAYOUT_3,
+    4: FLOOR_LAYOUT_1,
+    5: FLOOR_LAYOUT_2,
+    6: FLOOR_LAYOUT_3,
+    7: FLOOR_LAYOUT_1,
+    8: FLOOR_LAYOUT_2,
+    9: FLOOR_LAYOUT_3,
+    10: FLOOR_LAYOUT_10,
+}
+
+# Keep the original name available for code that only needs the first floor.
+TOWER_LAYOUT = TOWER_LAYOUTS[1]
+
+BOSS_ROOMS = {
+    1: 8,
+    2: 5,
+    3: 6,
+    4: 8,
+    5: 5,
+    6: 6,
+    7: 8,
+    8: 5,
+    9: 6,
+    10: 2,
+}
+
+FLOOR_PORTALS = {}
+for lower_floor in range(1, 10):
+    upper_floor = lower_floor + 1
+    lower_room = BOSS_ROOMS[lower_floor]
+    FLOOR_PORTALS[(lower_floor, lower_room)] = (upper_floor, 1)
+    FLOOR_PORTALS[(upper_floor, 1)] = (lower_floor, lower_room)
+
+OPPOSITE_DOOR = {
+    "left": "right",
+    "right": "left",
+    "top": "bottom",
+    "bottom": "top",
+}
+
+
 class TowerRoom:
     """A plain tower room connected to another room by a wall door."""
 
     WALL_THICKNESS = 20
 
-    def __init__(self, ui, room_number=2, door_sides=("left",)):
+    def __init__(self, ui, room_number=2, door_sides=("left",), floor_number=1):
         self.width = max(1280, ui.screen_rect.width)
         self.height = max(800, ui.screen_rect.height)
         self.background = pygame.Surface((self.width,self.height))
@@ -88,6 +172,7 @@ class TowerRoom:
             for col in range(-32 if row % 64 else 0,self.width,64):
                 pygame.draw.rect(self.background,"#50495f",(col+1,row+1,62,30))
         self.room_number = room_number
+        self.floor_number = floor_number
         self.walls = [
             pygame.Rect(0, 0, self.width, self.WALL_THICKNESS),
             pygame.Rect(0, self.height - self.WALL_THICKNESS,
@@ -99,6 +184,24 @@ class TowerRoom:
         self.doors = {side: self._door_rect(side) for side in door_sides}
         for side, door in self.doors.items():
             self._draw_door(ui, side, door)
+
+        self.floor_portal_target = FLOOR_PORTALS.get((floor_number, room_number))
+        if self.floor_portal_target is not None:
+            self.floor_portal = pygame.Rect(
+                self.width // 2 - 35,
+                self.height // 2 - 38,
+                70,
+                76,
+            )
+            Village.draw_gate(self.background, self.floor_portal)
+            target_floor, _ = self.floor_portal_target
+            label(
+                self.background,
+                ui.hint_font,
+                f"{target_floor}층으로",
+                (self.floor_portal.centerx, self.floor_portal.top - 18),
+                CREAM,
+            )
 
     def _door_rect(self, side):
         if side in ("left", "right"):
@@ -150,7 +253,12 @@ class TowerRoom:
 
 class TowerEntrance(TowerRoom):
     def __init__(self, ui):
-        super().__init__(ui, room_number=1, door_sides=("left", "right", "top"))
+        super().__init__(
+            ui,
+            room_number=1,
+            door_sides=tuple(TOWER_LAYOUTS[1][1]),
+            floor_number=1,
+        )
         self.exit = pygame.Rect(self.width//2-35,self.height-95,70,76)
         Village.draw_gate(self.background,self.exit)
         label(self.background,ui.hint_font,"마을로",(self.exit.centerx,self.exit.top-18),CREAM)
@@ -163,8 +271,10 @@ ITEMS = (
     ("지팡이", "마법사가 사용하는 지팡이", "#ab80c8"),
     ("활", "궁수가 사용하는 활", "#ad7543"),
     ("화살", "활에 사용하는 화살", "#b29156"),
+    ("체력 갑옷", "최대 HP +10 · 완전 회복 · 사망 시 소멸", "#81a8c4"),
+    ("공격력 강화검", "보유 1개당 모든 무기 공격력 +10 · 사망 시 소멸", "#efcf79"),
 )
-PRICES = (10, 10, 50, 50, 50, 5)
+PRICES = (10, 10, 50, 50, 50, 5, 50, 40)
 JOB_STOCK = {"전사": (2,), "마법사": (3,), "궁수": (4, 5)}
 
 
@@ -174,7 +284,7 @@ def item_icon(surface, index, x, y, color):
         pygame.draw.circle(surface, color, (x,y+3), 10)
         pygame.draw.rect(surface, "#d4ab74", (x-4,y-13,8,8))
         pygame.draw.circle(surface, CREAM, (x-3,y), 2)
-    elif index == 2:
+    elif index in (2, 7):
         pygame.draw.polygon(surface,color,[(x-7,y+8),(x+8,y-14),(x+12,y-15),(x+11,y-9),(x-4,y+10)])
         pygame.draw.line(surface,INK,(x-10,y+6),(x-1,y+12),3)
     elif index == 3:
@@ -183,6 +293,12 @@ def item_icon(surface, index, x, y, color):
     elif index == 4:
         pygame.draw.lines(surface,color,False,[(x-6,y-15),(x+6,y-6),(x+9,y+2),(x-6,y+15)],4)
         pygame.draw.line(surface,INK,(x-6,y-15),(x-6,y+15))
+    elif index == 6:
+        pygame.draw.polygon(surface, color, [(x-8,y-14),(x-17,y-7),(x-12,y+1),
+                                            (x-9,y-2),(x-9,y+14),(x+9,y+14),
+                                            (x+9,y-2),(x+12,y+1),(x+17,y-7),(x+8,y-14),
+                                            (x+4,y-9),(x-4,y-9)])
+        pygame.draw.line(surface, "#d8e8ed", (x,y-6), (x,y+11), 2)
     else:
         pygame.draw.line(surface,color,(x-12,y+12),(x+9,y-9),3)
         pygame.draw.polygon(surface,INK,[(x+13,y-14),(x+9,y-3),(x+3,y-9)])
@@ -205,6 +321,7 @@ class Shop:
             ("panel", (572,301)), ("slot", (84,86)), ("slot_selected", (84,86)))}
         self.icons = [load_shop_art(name, (32,32)) for name in
                       ("health_potion","mana_potion","sword","staff","bow","arrow")]
+        self.icons.extend((None, None))
 
     def draw_item(self, art, i, x, y):
         icon = self.icons[i]
@@ -222,7 +339,7 @@ class Shop:
 
     @property
     def stock(self):
-        return (0, 1) if self.page == 1 else JOB_STOCK[self.player.job]
+        return (0, 1, 6, 7) if self.page == 1 else JOB_STOCK[self.player.job]
 
     def handle_key(self, key):
         """Return True when the player leaves the shop."""
@@ -249,6 +366,8 @@ class Shop:
                 else:
                     for item, count in self.cart.items():
                         self.player.inventory[ITEMS[item][0]] += count
+                    if self.cart[6] > 0:
+                        self.player.health = self.player.max_health
                     self.player.gold -= cost
                     self.cart.clear()
                     self.cart_index = 0
@@ -328,19 +447,19 @@ class Shop:
                 text("담긴 물품이 없습니다",402,95,22,centered=False)
             for row,(item,count) in enumerate(self.cart.items()):
                 marker = "▶" if row == self.cart_index else "  "
-                text(f"{marker}  {ITEMS[item][0]} × {count}",398,78+row*32,20,centered=False)
-                text(f"{PRICES[item]*count}G",841,95+row*32,20)
+                text(f"{marker}  {ITEMS[item][0]} × {count}",398,78+row*23,18,centered=False)
+                text(f"{PRICES[item]*count}G",841,87+row*23,18)
             text(f"합계  {self.total()}G",402,216,23,centered=False)
             help_line = "↑↓ 선택   Backspace 1개 빼기   Enter 구매   Esc 돌아가기"
         else:
-            text("1 물약" if self.page == 1 else f"2 무기 · {self.player.job}",396,29,25,centered=False)
+            text("1 물약 · 강화" if self.page == 1 else f"2 무기 · {self.player.job}",396,29,25,centered=False)
             for i,item in enumerate(self.stock):
                 text(ITEMS[item][0],431+i*91,139,17)
             item = self.stock[self.selected]
             name,description,_ = ITEMS[item]
             text(f"{name}   {PRICES[item]}G",393,178,24,centered=False)
-            text(description,393,219,20,centered=False)
-            help_line = f"1 물약  2 무기   ←→ 선택   F 담기   B 바구니({sum(self.cart.values())})   Esc 나가기"
+            text(description,393,219,18,centered=False)
+            help_line = f"1 물약·강화  2 무기   ←→ 선택   F 담기   B 바구니({sum(self.cart.values())})   Esc 나가기"
         if self.notice:
             text(self.notice,401,266,18,centered=False)
         text(help_line,666,485,16,CREAM)

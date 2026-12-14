@@ -47,10 +47,41 @@ class Player:
         self.weapon = None
         self.facing = pygame.Vector2(1, 0)
         self.hand_side = 1
+        self.hurt_flash = 0
+        self.hurt_image = self.image.copy()
+        self.hurt_image.fill((255, 75, 75, 255), special_flags=pygame.BLEND_RGBA_MULT)
+        self.hurt_image.fill((70, 0, 0, 0), special_flags=pygame.BLEND_RGBA_ADD)
+
+    @property
+    def basic_attack_damage(self):
+        stat = self.magic if self.weapon == "지팡이" else (
+            self.agility if self.weapon == "활" else self.strength
+        )
+        return max(1, stat * 0.7) + self.attack_bonus
+
+    @property
+    def attack_bonus(self):
+        return self.inventory["공격력 강화검"] * 10
+
+    def take_damage(self, damage):
+        if damage > 0 and self.health > 0:
+            self.hurt_flash = .25
+        self.health = max(0, self.health - max(0, damage))
+        if self.health == 0:
+            self.inventory.clear()
+
+    def use_health_potion(self):
+        if self.health <= 0 or self.health >= self.max_health or self.inventory["체력 물약"] <= 0:
+            return False
+        self.health = min(self.max_health, self.health + 5)
+        self.inventory["체력 물약"] -= 1
+        if self.inventory["체력 물약"] == 0:
+            del self.inventory["체력 물약"]
+        return True
 
     @property
     def max_health(self):
-        return self.vitality
+        return self.vitality + self.inventory["체력 갑옷"] * 10
 
     @property
     def max_mana(self):
@@ -124,4 +155,4 @@ class Player:
         self.rect.clamp_ip(screen_rect)
 
     def draw(self, screen, offset=(0, 0)):
-        screen.blit(self.image, self.rect.move(offset))
+        screen.blit(self.hurt_image if self.hurt_flash > 0 else self.image, self.rect.move(offset))

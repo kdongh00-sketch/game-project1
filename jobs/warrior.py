@@ -8,4 +8,4 @@ class Warrior(Player):
 
     @property
     def basic_attack_damage(self):
-        return self.strength * 0.7
+        return self.strength * 0.7 + self.attack_bonus

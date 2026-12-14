@@ -103,9 +103,12 @@ class GameUI:
         lines = [(f"인벤토리     {player.gold}G", 16, "#fff2cd"),
                  ("보유 물품", 59, "#352a28"), ("I / Esc: 닫기", 274, "#352a28")]
         items = list(player.inventory.items()) or [("비어 있습니다", None)]
+        spacing = min(41, 160 // len(items))
+        item_font = pygame.font.Font(str(self.font_path), min(22, spacing))
         for row, (name, count) in enumerate(items):
             label = name if count is None else f"{name}   × {count}"
-            lines.append((label, 101 + row * 41, "#fff2dc"))
+            screen.blit(item_font.render(label, True, "#fff2dc"),
+                        (panel.x+28, panel.y+101+row*spacing))
         for label, y, color in lines:
             screen.blit(self.hint_font.render(label, True, color), (panel.x+28, panel.y+y))
 

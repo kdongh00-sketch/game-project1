@@ -1,11 +1,21 @@
 import pygame
+from combat import TowerCombat
 
 from player import Player, STAT_NAMES
 from tutorial_weapons import WeaponAttack, training_stands
 from town_map import TownMap
 from ui import GameUI
 from portal import Portal, place_player
-from village import Hospital, Shop, TowerEntrance, TowerRoom, Village
+from village import (
+    BOSS_ROOMS,
+    Hospital,
+    OPPOSITE_DOOR,
+    Shop,
+    TOWER_LAYOUTS,
+    TowerEntrance,
+    TowerRoom,
+    Village,
+)
 
 
 def main():
@@ -29,6 +39,7 @@ def main():
         stats_open = False
         inventory_open = False
         attack = None
+        combat = TowerCombat()
 
         player = None
         town_map = None
@@ -63,6 +74,19 @@ def main():
                     continue
 
                 if event.type == pygame.KEYDOWN:
+                    if player is not None and player.health <= 0:
+                        if event.key == pygame.K_r:
+                            player.health = player.max_health
+                            player.mana = float(player.max_mana)
+                            player.shield = player.max_shield
+                            town_map = village_map
+                            player.rect.midtop = village.places["tower"].midbottom
+                            scene = "village"
+                            combat = TowerCombat()
+                            attack = None
+                        elif event.key == pygame.K_ESCAPE:
+                            exit_requested = True
+                        continue
                     if inventory_open:
                         if event.key in (pygame.K_i, pygame.K_ESCAPE):
                             inventory_open = False
@@ -73,6 +97,11 @@ def main():
                         elif pygame.K_1 <= event.key <= pygame.K_4:
                             stat, _ = STAT_NAMES[event.key - pygame.K_1]
                             player.spend_point(stat)
+                        continue
+
+                    if (event.key in (pygame.K_1, pygame.K_KP1)
+                            and scene in ("tutorial", "village", "tower")):
+                        player.use_health_potion()
                         continue
 
                     if (event.key == pygame.K_i and scene in ("tutorial", "village", "tower")
@@ -113,6 +142,8 @@ def main():
                         continue
 
                     if scene == "tower" and event.key == pygame.K_f:
+                        if combat.is_locked(town_map):
+                            continue
                         if (hasattr(town_map, "exit")
                                 and town_map.exit.colliderect(player.rect)):
                             town_map = village_map
@@ -121,26 +152,36 @@ def main():
                             attack = None
                             continue
 
+                        if (hasattr(town_map, "floor_portal")
+                                and town_map.floor_portal.colliderect(player.rect)):
+                            floor_number, room_number = town_map.floor_portal_target
+                            floor_layout = TOWER_LAYOUTS[floor_number]
+                            town_map = TowerRoom(
+                                ui,
+                                room_number=room_number,
+                                door_sides=tuple(floor_layout[room_number]),
+                                floor_number=floor_number,
+                            )
+                            player.rect.center = town_map.floor_portal.center
+                            attack = None
+                            continue
+
                         if town_map.is_near_door(player.rect):
                             door_side = town_map.nearby_door(player.rect)
-                            if town_map.room_number == 1:
-                                room_number, return_side = {
-                                    "right": (2, "left"),
-                                    "left": (3, "right"),
-                                    "top": (4, "bottom"),
-                                }[door_side]
+                            floor_number = town_map.floor_number
+                            floor_layout = TOWER_LAYOUTS[floor_number]
+                            room_number = floor_layout[town_map.room_number][door_side]
+                            if floor_number == 1 and room_number == 1:
+                                town_map = TowerEntrance(ui)
+                            else:
                                 town_map = TowerRoom(
                                     ui,
                                     room_number=room_number,
-                                    door_sides=(return_side,),
+                                    door_sides=tuple(floor_layout[room_number]),
+                                    floor_number=floor_number,
                                 )
-                                player.rect.center = town_map.position_inside_door(return_side)
-                            else:
-                                entrance_side = {2: "right", 3: "left", 4: "top"}[
-                                    town_map.room_number
-                                ]
-                                town_map = TowerEntrance(ui)
-                                player.rect.center = town_map.position_inside_door(entrance_side)
+                            entrance_side = OPPOSITE_DOOR[door_side]
+                            player.rect.center = town_map.position_inside_door(entrance_side)
                             attack = None
                             continue
                     if confirming_job:
@@ -226,6 +267,7 @@ def main():
                 and not confirming_job
                 and not stats_open
                 and not inventory_open
+                and player.health > 0
             ):
                 keys = pygame.key.get_pressed()
 
@@ -241,8 +283,13 @@ def main():
                     bounds,
                     town_map.walls,
                 )
+                player.hurt_flash = max(0, player.hurt_flash - dt)
                 if attack and not attack.advance(dt, bounds, town_map.walls):
                     attack = None
+                if scene == "tower":
+                    attack = combat.update(dt, town_map, player, attack, held)
+                    if player.health <= 0:
+                        combat = TowerCombat()
 
             # 화면 그리기
             if scene == "start":
@@ -267,6 +314,8 @@ def main():
                     )
 
                 town_map.draw(screen, offset)
+                if scene == "tower":
+                    combat.draw(screen, offset, town_map)
                 if scene == "tutorial":
                     for stand in stands:
                         stand.draw(screen, offset, stand is held)
@@ -284,7 +333,10 @@ def main():
                 # 현재 맵 이름 표시
                 map_title = {"tutorial": "훈련장", "village": "마을"}.get(scene)
                 if scene == "tower":
-                    map_title = f"타워 1층 - 방 {town_map.room_number}"
+                    room_name = "보스방" if (
+                        town_map.room_number == BOSS_ROOMS[town_map.floor_number]
+                    ) else f"방 {town_map.room_number}"
+                    map_title = f"타워 {town_map.floor_number}층 - {room_name}"
 
                 ui.draw_text(
                     screen,
@@ -296,15 +348,21 @@ def main():
 
                 ui.draw_status(screen, player)
                 if hasattr(player, "job"):
-                    info = ui.hint_font.render(f"Lv. {player.level}   Tab: 능력치   I: 가방", True, "#fff8dd", "#302c35")
+                    info = ui.hint_font.render(f"Lv. {player.level}   Tab: 능력치   I: 가방   1: HP 물약({player.inventory['체력 물약']})", True, "#fff8dd", "#302c35")
                     screen.blit(info,(ui.status_rect.left, ui.status_rect.bottom + 3))
                 if confirming_job:
                     ui.draw_job_prompt(screen, held.job)
                 elif scene in ("village", "tower"):
                     hint = None
-                    if (scene == "tower" and hasattr(town_map, "exit")
+                    if scene == "tower" and combat.is_locked(town_map):
+                        hint = f"슬라임 {len(combat.enemies(town_map))}마리 남음 · 모두 처치하면 이동 가능 · 보상 30G"
+                    elif (scene == "tower" and hasattr(town_map, "exit")
                             and town_map.exit.colliderect(player.rect)):
                         hint = "F: 마을로 돌아가기"
+                    elif (scene == "tower" and hasattr(town_map, "floor_portal")
+                            and town_map.floor_portal.colliderect(player.rect)):
+                        target_floor, _ = town_map.floor_portal_target
+                        hint = f"F: {target_floor}층으로 이동"
                     elif scene == "tower" and town_map.is_near_door(player.rect):
                         hint = "F: 다른 방으로 이동"
                     elif scene == "village":
@@ -340,6 +398,10 @@ def main():
                 ui.draw_stats(screen, player)
             if inventory_open:
                 ui.draw_inventory(screen, player)
+            if player is not None and player.health <= 0:
+                screen.blit(ui.shade, (0, 0))
+                ui.draw_text(screen, "쓰러졌습니다 — R: 마을에서 부활", ui.text_font,
+                             (255, 220, 220), screen.get_rect().center)
             if exit_requested:
                 ui.draw_exit_dialog(screen)
 
